@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tennis Live | Matrix</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Courier New', monospace;
+            background-color: #000;
+            color: #0f0;
+            overflow-x: hidden;
+            min-height: 100vh;
+            padding: 2rem;
+        }
+
+        .matrix-bg {
+            position: fixed;
+            top: 0; left: 0;
+            z-index: -1;
+            opacity: 0.2;
+        }
+
+        .container {
+            max-width: 1400px; /* Расширил контейнер для новых данных */
+            margin: 0 auto;
+            position: relative;
+            z-index: 1;
+        }
+
+        h1 {
+            text-align: center;
+            margin-bottom: 1.5rem;
+            text-transform: uppercase;
+            letter-spacing: 3px;
+            text-shadow: 0 0 10px #0f0;
+            font-size: 1.8rem;
+        }
+
+        .search-wrap { margin-bottom: 1.5rem; position: relative; }
+
+        .search-input {
+            width: 100%;
+            background: rgba(0, 20, 0, 0.3);
+            border: 1px solid #0f0;
+            padding: 0.9rem 1rem 0.9rem 2.8rem;
+            color: #0f0;
+            font-family: inherit;
+            font-size: 1rem;
+            outline: none;
+            transition: all 0.3s;
+            border-radius: 5px;
+            box-shadow: 0 0 20px rgba(0, 255, 0, 0.1);
+        }
+        .search-input:focus {
+            background: rgba(0, 30, 0, 0.5);
+            box-shadow: 0 0 25px rgba(0, 255, 0, 0.5);
+        }
+        .search-icon {
+            position: absolute;
+            left: 1rem; top: 50%;
+            transform: translateY(-50%);
+            font-size: 1.2rem; opacity: 0.7;
+            pointer-events: none;
+        }
+        .search-counter {
+            position: absolute;
+            right: 1rem; top: 50%;
+            transform: translateY(-50%);
+            font-size: 0.85rem; opacity: 0.6;
+            pointer-events: none;
+        }
+
+        .match {
+            display: grid;
+            grid-template-columns: 1.3fr 1.3fr 1.2fr auto; /* Выровняли сетку */
+            align-items: center;
+            gap: 1.5rem;
+            background: rgba(0, 0, 0, 0.7);
+            border: 1px solid #0f0;
+            box-shadow: 0 0 20px rgba(0, 255, 0, 0.2);
+            border-radius: 5px;
+            padding: 1.2rem 1.5rem;
+            margin-bottom: 1rem;
+            position: relative;
+            overflow: hidden;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .match::before {
+            content: '';
+            position: absolute;
+            top: 0; left: -100%;
+            width: 100%; height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(0, 255, 0, 0.1), transparent);
+            transition: 0.5s;
+        }
+        .match:hover {
+            background: rgba(0, 30, 0, 0.6);
+            box-shadow: 0 0 30px rgba(0, 255, 0, 0.5);
+        }
+        .match:hover::before { left: 100%; }
+
+        .match__teams {
+            display: flex; flex-direction: column; gap: 0.2rem; min-width: 0;
+        }
+        .match__w1, .match__w2 {
+            font-size: 1rem; text-shadow: 0 0 5px #0f0;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .match__w2 { opacity: 0.7; }
+        .match__id { font-size: 0.75rem; opacity: 0.4; margin-top: 0.3rem; }
+
+        .match__middle { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+        .match__score {
+            background: rgba(0, 20, 0, 0.5);
+            border: 1px solid #0f0;
+            padding: 0.4rem 0.8rem;
+            border-radius: 3px;
+            font-size: 1rem;
+            text-align: center;
+            text-shadow: 0 0 5px #0f0;
+            display: inline-block;
+            width: fit-content;
+        }
+        .match__sets {
+            font-size: 0.75rem; opacity: 0.7;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+
+        /* ★ НОВОЕ: Стиль для H2H в карточке */
+        .match__h2h-card {
+            font-size: 0.8rem;
+            color: #0f0;
+            background: rgba(0, 255, 0, 0.1);
+            padding: 0.2rem 0.5rem;
+            border-radius: 3px;
+            display: inline-block;
+            width: fit-content;
+            border: 1px dashed rgba(0, 255, 0, 0.4);
+        }
+
+        .match__right {
+            display: flex; flex-direction: column; gap: 0.3rem;
+            text-align: right; font-size: 0.85rem; min-width: 0;
+        }
+        .match__start-odds {
+            color: #0f0; opacity: 0.6; font-size: 0.75rem;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+
+        /* ★ Изменено: Теперь тут имена вместо W1/W2 */
+        .match__odds {
+            display: flex;
+            flex-direction: column;
+            gap: 0.2rem;
+        }
+        .match__odds-row {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .match__odds-row strong { color: #0f0; text-shadow: 0 0 5px #0f0; }
+
+        .match__actions {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            z-index: 2;
+        }
+
+        .match__btn {
+            display: inline-block;
+            padding: 0.5rem 1rem;
+            background: rgba(0, 255, 0, 0.1);
+            border: 1px solid #0f0;
+            border-radius: 3px;
+            color: #0f0;
+            font-family: inherit;
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            white-space: nowrap;
+            text-shadow: 0 0 5px #0f0;
+            transition: all 0.3s;
+            cursor: pointer;
+        }
+        .match:hover .match__btn {
+            background: rgba(0, 255, 0, 0.3);
+            box-shadow: 0 0 15px rgba(0, 255, 0, 0.5);
+            letter-spacing: 2px;
+        }
+
+        .match--hidden { display: none !important; }
+        .empty { text-align: center; padding: 3rem; opacity: 0.5; }
+
+        /* ═══════════════════════════════════════════════════
+           МОДАЛЬНЫЕ ОКНА
+           ═══════════════════════════════════════════════════ */
+        .modal-backdrop {
+            position: fixed;
+            top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(0, 0, 0, 0.85);
+            z-index: 999;
+            display: none;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        .modal-backdrop.active { display: block; opacity: 1; }
+
+        .modal-container {
+            position: fixed;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%) scale(0.95);
+            width: 90%;
+            max-width: 900px;
+            max-height: 90vh;
+            z-index: 1000;
+            display: none;
+            opacity: 0;
+            transition: all 0.3s ease-out;
+            overflow-y: auto;
+        }
+        .modal-container.active {
+            display: block;
+            opacity: 1;
+            transform: translate(-50%, -50%) scale(1);
+        }
+
+        /* Кастомный зеленый скроллбар */
+        .modal-container::-webkit-scrollbar { width: 8px; }
+        .modal-container::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.5); border-radius: 4px; }
+        .modal-container::-webkit-scrollbar-thumb { background: #0f0; border-radius: 4px; box-shadow: 0 0 5px #0f0; }
+        .modal-container::-webkit-scrollbar-thumb:hover { background: #5f5; }
+        .modal-container { scrollbar-width: thin; scrollbar-color: #0f0 rgba(0, 0, 0, 0.5); }
+
+        .modal-card {
+            background: rgba(0, 0, 0, 0.95);
+            border: 1px solid #0f0;
+            box-shadow: 0 0 30px rgba(0, 255, 0, 0.3);
+            border-radius: 5px;
+            padding: 2rem;
+            position: relative;
+        }
+
+        .modal-close {
+            position: absolute;
+            top: 1.5rem; right: 1.5rem;
+            background: transparent;
+            border: 1px solid #0f0;
+            color: #0f0;
+            padding: 0.4rem 0.8rem;
+            font-family: inherit;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: all 0.2s;
+            border-radius: 3px;
+            text-shadow: 0 0 5px #0f0;
+        }
+        .modal-close:hover { background: rgba(0,255,0,0.2); box-shadow: 0 0 10px #0f0; }
+
+        .modal-card h2 {
+            font-size: 1.5rem;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            text-shadow: 0 0 10px #0f0;
+            margin-bottom: 0.5rem;
+            padding-right: 80px;
+        }
+
+        .modal-card .match-id {
+            font-size: 0.8rem; opacity: 0.5; margin-bottom: 1.5rem;
+        }
+
+        .modal-card .score-line {
+            background: rgba(0, 20, 0, 0.5);
+            border: 1px solid #0f0;
+            padding: 1rem;
+            border-radius: 3px;
+            font-size: 1.1rem;
+            text-align: center;
+            margin-bottom: 1.5rem;
+            text-shadow: 0 0 5px #0f0;
+            font-family: 'Courier New', monospace;
+        }
+
+        .modal-card table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.9rem;
+        }
+        .modal-card td {
+            padding: 0.55rem 0;
+            border-bottom: 1px solid rgba(0, 255, 0, 0.15);
+            vertical-align: top;
+        }
+        .modal-card td:first-child {
+            opacity: 0.6;
+            width: 42%;
+            padding-right: 8px;
+        }
+        .modal-card td:last-child {
+            text-align: right;
+            word-break: break-word;
+        }
+
+        .modal-card .section-row td {
+            padding-top: 1.2rem;
+            padding-bottom: 0.5rem;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            font-size: 0.8rem;
+            color: #0f0;
+            opacity: 0.9;
+            text-shadow: 0 0 5px #0f0;
+            border-bottom: 1px solid rgba(0,255,0,0.4);
+        }
+
+        .modal-card .json-cell {
+            font-size: 0.8rem;
+            opacity: 0.85;
+            text-align: right;
+            word-break: break-all;
+            max-width: 350px;
+            margin-left: auto;
+            line-height: 1.3;
+        }
+
+        .history-content-wrap {
+            margin-top: 1.5rem;
+            padding-top: 1.5rem;
+            border-top: 1px dashed rgba(0, 255, 0, 0.4);
+            min-height: 200px;
+        }
+
+        @media (max-width: 1000px) {
+            .match { grid-template-columns: 1fr; gap: 0.8rem; }
+            .match__right, .match__middle { text-align: left; }
+            .match__actions { flex-direction: row; justify-content: center; margin-top: 0.5rem; }
+            .modal-card { padding: 1.5rem; }
+            .modal-card td:first-child { width: 45%; font-size: 0.85rem; }
+            .modal-card td:last-child { font-size: 0.85rem; }
+        }
+    </style>
+</head>
+<body>
+    <canvas class="matrix-bg" id="matrix"></canvas>
+
+    <div class="container">
+        <h1>🎾 Tennis Live</h1>
+
+        <div class="search-wrap">
+            <span class="search-icon">🔍</span>
+            <input type="text" id="search" class="search-input" placeholder="Search..." autocomplete="off">
+            <span class="search-counter" id="search-counter">{{ total }} matches</span>
+        </div>
+
+        <div id="matches-list">
+            {% for m in matches %}
+                <div
+                    class="match"
+                    data-search="{{ m.w1_name|lower }} {{ m.w2_name|lower }} {{ m.match_id|lower }}"
+
+                    data-w1="{{ m.w1_name }}"
+                    data-w2="{{ m.w2_name }}"
+                    data-wins="{{ m.wins|default:'—' }}"
+                    data-id="{{ m.match_id }}"
+
+                    data-scoreline="{{ m.full_score_line|default:'—' }}"
+                    data-score="{{ m.score|default:'—' }}"
+                    data-game="{{ m.current_game_score|default:'—' }}"
+                    data-start-score="{{ m.start_score|default:'—' }}"
+
+                    data-w1odds="{{ m.w1_odds|default:'—' }}"
+                    data-w2odds="{{ m.w2_odds|default:'—' }}"
+                    data-start-coef="{{ m.start_coefficient|default:'—' }}"
+                    data-w1coefs="{{ m.w1_coefficients|join:', '|default:'—' }}"
+                    data-w2coefs="{{ m.w2_coefficients|join:', '|default:'—' }}"
+                    data-w1min="{{ m.ata_w1_min_coefficient_fixed|default:'—' }}"
+                    data-w1max="{{ m.ata_w1_max_coefficient_fixed|default:'—' }}"
+                    data-w2min="{{ m.ata_w2_min_coefficient_fixed|default:'—' }}"
+                    data-w2max="{{ m.ata_w2_max_coefficient_fixed|default:'—' }}"
+
+                    data-s1="{{ m.set1_history|join:', '|default:'—' }}"
+                    data-s2="{{ m.set2_history|join:', '|default:'—' }}"
+                    data-s3="{{ m.set3_history|join:', '|default:'—' }}"
+
+                    data-w1total="{{ m.w1_total_games|default:'—' }}"
+                    data-w2total="{{ m.w2_total_games|default:'—' }}"
+                    data-games="{{ m.total_games|default:'—' }}"
+
+                    data-h2h-count="{{ m.h2h_count|default:'0' }}"
+                    data-h2h-total="{{ m.h2h_min_total|default:'—' }} / {{ m.h2h_max_total|default:'—' }}"
+                    data-h2h-w1="{{ m.h2h_min_w1|default:'—' }} / {{ m.h2h_max_w1|default:'—' }}"
+                    data-h2h-w2="{{ m.h2h_min_w2|default:'—' }} / {{ m.h2h_max_w2|default:'—' }}"
+
+                    data-ata40-0="{{ m.ata_40_0|default:0 }}"
+                    data-ata0-40="{{ m.ata_0_40|default:0 }}"
+                    data-ata40-15="{{ m.ata_40_15|default:0 }}"
+                    data-ata15-40="{{ m.ata_15_40|default:0 }}"
+                    data-ata40-40="{{ m.ata_40_40|default:0 }}"
+                    data-ata="{{ m.unique_game_states }}"
+                    data-ata-secret="{{ m.ata_meta_secret|join:' | '|default:'—' }}"
+
+                    data-status="{% if m.match_active %}LIVE{% else %}FINISHED{% endif %}"
+                    data-updated="{{ m.updated_at|date:'Y-m-d H:i:s' }}"
+                    data-started="{{ m.match_start_date|date:'Y-m-d H:i:s'|default:'—' }}"
+
+                    onclick="openModal(this)"
+                >
+                    <div class="match__teams">
+                        <div class="match__w1">{{ m.w1_name }}</div>
+                        <div class="match__w2">{{ m.w2_name }}</div>
+                        <div class="match__id">#{{ m.match_id }}</div>
+                    </div>
+
+                    <div class="match__middle">
+                        <div class="match__score">{{ m.full_score_line|default:"—" }}</div>
+                        <div class="match__sets">
+                            <span>S1: {{ m.set1_history|join:", "|default:"—" }}</span>
+                        </div>
+                        <!-- ★ H2H в карточке ★ -->
+                        <div class="match__h2h-card">
+                            H2H Total: <strong>{{ m.h2h_min_total|default:'—' }} / {{ m.h2h_max_total|default:'—' }}</strong>
+                        </div>
+                    </div>
+
+                    <div class="match__right">
+                        <div class="match__start-odds">Start: {{ m.start_coefficient|default:"—" }}</div>
+                        <!-- ★ Имена вместо W1/W2 ★ -->
+                        <div class="match__odds">
+                            <div class="match__odds-row">
+                                {{ m.w1_name|truncatechars:15 }} <strong>{{ m.w1_odds|default:"—" }}</strong>
+                            </div>
+                            <div class="match__odds-row">
+                                {{ m.w2_name|truncatechars:15 }} <strong>{{ m.w2_odds|default:"—" }}</strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="match__actions">
+                        <button class="match__btn" onclick="event.stopPropagation(); openModal(this.closest('.match'))">Details →</button>
+                        <button class="match__btn" onclick="event.stopPropagation(); openHistoryModal(this.closest('.match'))">History 📜</button>
+                    </div>
+                </div>
+            {% empty %}
+                <div class="empty">No active matches</div>
+            {% endfor %}
+        </div>
+
+        <div id="no-results" class="empty" style="display: none;">Nothing found.</div>
+    </div>
+
+    <!-- МОДАЛЬНОЕ ОКНО DETAILS -->
+    <div id="modal-backdrop" class="modal-backdrop" onclick="closeModal()"></div>
+    <div id="modal-container" class="modal-container">
+        <div class="modal-card">
+            <button class="modal-close" onclick="closeModal()">✕ CLOSE</button>
+
+            <h2 id="m-title">Match Title</h2>
+            <div class="match-id" id="m-id">match_id: —</div>
+
+            <div class="score-line" id="m-scoreline">—</div>
+
+            <table>
+                <!-- УЧАСТНИКИ -->
+                <tr class="section-row"><td colspan="2">👥 Участники</td></tr>
+                <tr><td>W1 name</td><td id="m-w1">—</td></tr>
+                <tr><td>W2 name</td><td id="m-w2">—</td></tr>
+                <tr><td>Wins</td><td id="m-wins">—</td></tr>
+
+                <!-- СЧЁТ -->
+                <tr class="section-row"><td colspan="2">📊 Счёт</td></tr>
+                <tr><td>Score</td><td id="m-score">—</td></tr>
+                <tr><td>Current game</td><td id="m-game">—</td></tr>
+                <tr><td>Start score</td><td id="m-start-score">—</td></tr>
+
+                <!-- КОЭФФИЦИЕНТЫ -->
+                <tr class="section-row"><td colspan="2">💰 Коэффициенты</td></tr>
+                <tr><td>W1 odds</td><td id="m-w1odds">—</td></tr>
+                <tr><td>W2 odds</td><td id="m-w2odds">—</td></tr>
+                <tr><td>Start coefficient</td><td id="m-start-coef">—</td></tr>
+                <tr><td>W1 coefficients</td><td class="json-cell" id="m-w1coefs">—</td></tr>
+                <tr><td>W2 coefficients</td><td class="json-cell" id="m-w2coefs">—</td></tr>
+                <tr><td>W1 min / max fixed</td><td id="m-w1minmax">—</td></tr>
+                <tr><td>W2 min / max fixed</td><td id="m-w2minmax">—</td></tr>
+
+                <!-- ИСТОРИЯ СЕТОВ -->
+                <tr class="section-row"><td colspan="2">🎾 История сетов</td></tr>
+                <tr><td>Set 1 history</td><td class="json-cell" id="m-s1">—</td></tr>
+                <tr><td>Set 2 history</td><td class="json-cell" id="m-s2">—</td></tr>
+                <tr><td>Set 3 history</td><td class="json-cell" id="m-s3">—</td></tr>
+
+                <!-- ТОТАЛЫ ТЕКУЩИЕ -->
+                <tr class="section-row"><td colspan="2">📈 Текущий тотал геймов</td></tr>
+                <tr><td>W1 total games</td><td id="m-w1total">—</td></tr>
+                <tr><td>W2 total games</td><td id="m-w2total">—</td></tr>
+                <tr><td>Total games</td><td id="m-games">—</td></tr>
+
+                <!-- ★ НОВАЯ СЕКЦИЯ: H2H СТАТИСТИКА ★ -->
+                <tr class="section-row"><td colspan="2">📊 Статистика H2H (Завершённые матчи)</td></tr>
+                <tr><td>Всего матчей H2H</td><td id="m-h2h-count">—</td></tr>
+                <tr><td>Total games (Min / Max)</td><td id="m-h2h-total">—</td></tr>
+                <tr><td>W1 games (Min / Max)</td><td id="m-h2h-w1">—</td></tr>
+                <tr><td>W2 games (Min / Max)</td><td id="m-h2h-w2">—</td></tr>
+
+                <!-- ATA -->
+                <tr class="section-row"><td colspan="2">★ ATA — уникальные состояния</td></tr>
+                <tr><td>ATA 40:0</td><td id="m-ata40-0">—</td></tr>
+                <tr><td>ATA 0:40</td><td id="m-ata0-40">—</td></tr>
+                <tr><td>ATA 40:15</td><td id="m-ata40-15">—</td></tr>
+                <tr><td>ATA 15:40</td><td id="m-ata15-40">—</td></tr>
+                <tr><td>ATA 40:40</td><td id="m-ata40-40">—</td></tr>
+                <tr><td>Total unique states</td><td id="m-ata">—</td></tr>
+                <tr><td>ATA meta secret</td><td class="json-cell" id="m-ata-secret">—</td></tr>
+
+                <!-- МЕТА -->
+                <tr class="section-row"><td colspan="2">ℹ️ Мета</td></tr>
+                <tr><td>Status</td><td id="m-status">—</td></tr>
+                <tr><td>Started at</td><td id="m-started">—</td></tr>
+                <tr><td>Updated at</td><td id="m-updated">—</td></tr>
+            </table>
+        </div>
+    </div>
+
+    <!-- МОДАЛЬНОЕ ОКНО HISTORY -->
+    <div id="history-backdrop" class="modal-backdrop" onclick="closeHistoryModal()"></div>
+    <div id="history-container" class="modal-container">
+        <div class="modal-card">
+            <button class="modal-close" onclick="closeHistoryModal()">✕ CLOSE</button>
+
+            <h2 id="h-title">Match History</h2>
+            <div class="match-id" id="h-id">match_id: —</div>
+
+            <div class="history-content-wrap">
+                {% include 't_history.html' ignore missing %}
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /* МАТРИЧНЫЙ ФОН */
+        const canvas = document.getElementById('matrix');
+        const ctx = canvas.getContext('2d');
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        const binary = '01';
+        const fontSize = 32;
+        const columns = canvas.width / (fontSize * 0.6);
+        const rainDrops = [];
+        for (let x = 0; x < columns; x++) { rainDrops[x] = Math.random() * -100; }
+
+        const draw = () => {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.05)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#0f0';
+            ctx.font = `bold ${fontSize}px monospace`;
+            for (let i = 0; i < rainDrops.length; i++) {
+                const text = binary.charAt(Math.floor(Math.random() * binary.length));
+                ctx.fillText(text, i * fontSize * 0.6, rainDrops[i] * fontSize);
+                if (rainDrops[i] * fontSize > canvas.height && Math.random() > 0.975) { rainDrops[i] = 0; }
+                rainDrops[i]++;
+            }
+        };
+        setInterval(draw, 30);
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        });
+
+        function addGlowEffect() {
+            const glowCount = Math.floor(columns * 0.1);
+            for (let i = 0; i < glowCount; i++) {
+                const col = Math.floor(Math.random() * columns);
+                const row = Math.floor(Math.random() * canvas.height / fontSize);
+                ctx.fillStyle = '#0f0';
+                ctx.shadowColor = '#0f0';
+                ctx.shadowBlur = 15;
+                ctx.fillText(binary.charAt(Math.floor(Math.random() * binary.length)), col * fontSize * 0.6, row * fontSize);
+                ctx.shadowBlur = 0;
+            }
+            requestAnimationFrame(addGlowEffect);
+        }
+        setTimeout(() => { addGlowEffect(); }, 1000);
+
+        /* ЖИВОЙ ПОИСК */
+        const searchInput = document.getElementById('search');
+        const searchCounter = document.getElementById('search-counter');
+        const matchesList = document.getElementById('matches-list');
+        const noResults = document.getElementById('no-results');
+        const allMatches = matchesList.querySelectorAll('.match');
+
+        function filterMatches() {
+            const query = searchInput.value.toLowerCase().trim();
+            let visibleCount = 0;
+
+            allMatches.forEach(match => {
+                const searchText = match.dataset.search || '';
+                const isMatch = !query || searchText.includes(query);
+
+                if (isMatch) {
+                    match.classList.remove('match--hidden');
+                    visibleCount++;
+                } else {
+                    match.classList.add('match--hidden');
+                }
+            });
+
+            searchCounter.textContent = query ? `${visibleCount} found` : `${allMatches.length} matches`;
+            noResults.style.display = (visibleCount === 0 && allMatches.length > 0) ? 'block' : 'none';
+        }
+
+        searchInput.addEventListener('input', filterMatches);
+        searchInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                searchInput.value = '';
+                filterMatches();
+                searchInput.blur();
+            }
+        });
+
+        /* ЛОГИКА МОДАЛЬНОГО ОКНА DETAILS */
+        function setText(id, value) {
+            const el = document.getElementById(id);
+            if (el) el.textContent = value || '—';
+        }
+
+        function openModal(card) {
+            const d = card.dataset;
+
+            setText('m-title', `${d.w1} vs ${d.w2}`);
+            setText('m-id', `match_id: ${d.id}`);
+            setText('m-scoreline', d.scoreline);
+
+            setText('m-w1', d.w1);
+            setText('m-w2', d.w2);
+            setText('m-wins', d.wins);
+
+            setText('m-score', d.score);
+            setText('m-game', d.game);
+            setText('m-start-score', d.startScore);
+
+            setText('m-w1odds', d.w1odds);
+            setText('m-w2odds', d.w2odds);
+            setText('m-start-coef', d.startCoef);
+            setText('m-w1coefs', d.w1coefs);
+            setText('m-w2coefs', d.w2coefs);
+            setText('m-w1minmax', `${d.w1min} / ${d.w1max}`);
+            setText('m-w2minmax', `${d.w2min} / ${d.w2max}`);
+
+            setText('m-s1', d.s1);
+            setText('m-s2', d.s2);
+            setText('m-s3', d.s3);
+
+            setText('m-w1total', d.w1total);
+            setText('m-w2total', d.w2total);
+            setText('m-games', d.games);
+
+            // ★ ВЫВОДИМ СТАТИСТИКУ H2H ★
+            setText('m-h2h-count', d.h2hCount);
+            setText('m-h2h-total', d.h2hTotal);
+            setText('m-h2h-w1', d.h2hW1);
+            setText('m-h2h-w2', d.h2hW2);
+
+            setText('m-ata40-0', d.ata40_0 !== undefined ? d.ata40_0 : (d['ata40-0'] || '0'));
+            setText('m-ata0-40', d['ata0-40'] || '0');
+            setText('m-ata40-15', d['ata40-15'] || '0');
+            setText('m-ata15-40', d['ata15-40'] || '0');
+            setText('m-ata40-40', d['ata40-40'] || '0');
+            setText('m-ata', d.ata);
+            setText('m-ata-secret', d.ataSecret);
+
+            setText('m-status', d.status);
+            setText('m-started', d.started);
+            setText('m-updated', d.updated);
+
+            document.getElementById('modal-backdrop').classList.add('active');
+            document.getElementById('modal-container').classList.add('active');
+        }
+
+        function closeModal() {
+            document.getElementById('modal-backdrop').classList.remove('active');
+            document.getElementById('modal-container').classList.remove('active');
+        }
+
+        /* ЛОГИКА МОДАЛЬНОГО ОКНА HISTORY */
+        function openHistoryModal(card) {
+            const d = card.dataset;
+            setText('h-title', `${d.w1} vs ${d.w2}`);
+            setText('h-id', `match_id: ${d.id}`);
+            document.getElementById('history-backdrop').classList.add('active');
+            document.getElementById('history-container').classList.add('active');
+        }
+
+        function closeHistoryModal() {
+            document.getElementById('history-backdrop').classList.remove('active');
+            document.getElementById('history-container').classList.remove('active');
+        }
+    </script>
+</body>
+</html>
