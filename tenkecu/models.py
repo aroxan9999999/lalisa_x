@@ -1,6 +1,13 @@
 from django.db import models
 from django.utils import timezone
 
+from django.db import models
+from django.utils import timezone
+
+
+from django.db import models
+from django.utils import timezone
+
 
 class TennisMatch(models.Model):
     # ═══════════════════════════════════════════════════════════
@@ -20,7 +27,7 @@ class TennisMatch(models.Model):
     # ═══════════════════════════════════════════════════════════
     w1_odds = models.CharField(max_length=20, null=True, blank=True)
     w2_odds = models.CharField(max_length=20, null=True, blank=True)
-    start_coefficient = models.CharField(max_length=50, null=True, blank=True)
+    start_coefficient = models.CharField(max_length=100, null=True, blank=True)
     w1_coefficients = models.JSONField(default=list, blank=True)
     w2_coefficients = models.JSONField(default=list, blank=True)
 
@@ -30,7 +37,10 @@ class TennisMatch(models.Model):
     start_score = models.CharField(max_length=100, null=True, blank=True)
 
     # ═══════════════════════════════════════════════════════════
-    #  История сетов (уникальные снимки)
+    #  История сетов
+    #  Завершённые сеты: ["6:4"]            — финал, без очков
+    #  Активный сет:     ["3:2 [15:40]", ...] — по записи на гейм
+    #                                            (очки перезаписываются)
     # ═══════════════════════════════════════════════════════════
     set1_history = models.JSONField(default=list, blank=True)
     set2_history = models.JSONField(default=list, blank=True)
@@ -40,100 +50,53 @@ class TennisMatch(models.Model):
 
     # ═══════════════════════════════════════════════════════════
     #  Текущий счёт
+    #  score              = СЧЁТ ПО СЕТАМ (parsed["score"]) — "0:1"
+    #  current_game_score = очки активного гейма — "15:40"
+    #  full_score_line    = "<все сеты> | <счёт по сетам> | <очки>"
     # ═══════════════════════════════════════════════════════════
     score = models.CharField(max_length=50, null=True, blank=True)
     current_game_score = models.CharField(max_length=20, null=True, blank=True)
     full_score_line = models.TextField(null=True, blank=True)
 
     # ═══════════════════════════════════════════════════════════
-    #  ★ ГЛАВНОЕ: уникальные состояния игры
+    #  ★ Уникальные состояния игры
     # ═══════════════════════════════════════════════════════════
     ata_meta_secret = models.JSONField(
         default=list, blank=True,
-        help_text=(
-            'Уникальные полные линии (все сеты + score + game) '
-            'для ситуаций 40:0 / 0:40 / 40:15 / 15:40 / 40:40. '
-            'Пример: ["3:6 7:6 | 1:1 | 40:40", "4:6 6:4 | 1:1 | 40:0"]'
-        )
+        help_text='Уникальные full_score_line в моменты 40:0/0:40/40:15/15:40/40:40'
     )
 
     # ═══════════════════════════════════════════════════════════
-    #  ★ ХРАНИМЫЕ счётчики (кэш)
+    #  ★ Кэш-счётчики
     # ═══════════════════════════════════════════════════════════
+    ata_40_0  = models.PositiveIntegerField(null=True, blank=True, default=None)
+    ata_0_40  = models.PositiveIntegerField(null=True, blank=True, default=None)
+    ata_40_15 = models.PositiveIntegerField(null=True, blank=True, default=None)
+    ata_15_40 = models.PositiveIntegerField(null=True, blank=True, default=None)
+    ata_40_40 = models.PositiveIntegerField(null=True, blank=True, default=None)
 
-    # ─── По сырым счётам гейма (заполняется при парсинге) ───
-    ata_40_0 = models.PositiveIntegerField(
-        null=True, blank=True, default=None,
-        help_text="Всего раз был счёт 40:0 (кэш)."
-    )
-    ata_0_40 = models.PositiveIntegerField(
-        null=True, blank=True, default=None,
-        help_text="Всего раз был счёт 0:40 (кэш)."
-    )
-    ata_40_15 = models.PositiveIntegerField(
-        null=True, blank=True, default=None,
-        help_text="Всего раз был счёт 40:15 (кэш)."
-    )
-    ata_15_40 = models.PositiveIntegerField(
-        null=True, blank=True, default=None,
-        help_text="Всего раз был счёт 15:40 (кэш)."
-    )
-    ata_40_40 = models.PositiveIntegerField(
-        null=True, blank=True, default=None,
-        help_text="Всего раз был счёт 40:40 (кэш)."
-    )
+    total_games    = models.PositiveIntegerField(null=True, blank=True, default=None)
+    w1_total_games = models.PositiveIntegerField(null=True, blank=True, default=None)
+    w2_total_games = models.PositiveIntegerField(null=True, blank=True, default=None)
 
-    # ─── Тотал геймов (заполняется при завершении матча) ───
-    total_games = models.PositiveIntegerField(
-        null=True, blank=True, default=None,
-        help_text="Сыграно геймов за матч (кэш). Заполняется при завершении."
-    )
-
-    # ★ НОВЫЕ ПОЛЯ ТОТАЛОВ
-    w1_total_games = models.PositiveIntegerField(
-        null=True, blank=True, default=None,
-        help_text="Геймы, выигранные W1 за матч."
-    )
-    w2_total_games = models.PositiveIntegerField(
-        null=True, blank=True, default=None,
-        help_text="Геймы, выигранные W2 за матч."
-    )
-
-    # ─── Зафиксированные min/max коэффициентов (при завершении) ───
+    # ═══════════════════════════════════════════════════════════
+    #  Коэффициенты min/max (при завершении)
+    # ═══════════════════════════════════════════════════════════
     ata_w1_min_coefficient_fixed = models.DecimalField(
-        max_digits=10, decimal_places=3,
-        null=True, blank=True, default=None,
-        help_text="Минимальный зафиксированный кэф W1 (кэш)."
-    )
+        max_digits=10, decimal_places=3, null=True, blank=True, default=None)
     ata_w1_max_coefficient_fixed = models.DecimalField(
-        max_digits=10, decimal_places=3,
-        null=True, blank=True, default=None,
-        help_text="Максимальный зафиксированный кэф W1 (кэш)."
-    )
+        max_digits=10, decimal_places=3, null=True, blank=True, default=None)
     ata_w2_min_coefficient_fixed = models.DecimalField(
-        max_digits=10, decimal_places=3,
-        null=True, blank=True, default=None,
-        help_text="Минимальный зафиксированный кэф W2 (кэш)."
-    )
+        max_digits=10, decimal_places=3, null=True, blank=True, default=None)
     ata_w2_max_coefficient_fixed = models.DecimalField(
-        max_digits=10, decimal_places=3,
-        null=True, blank=True, default=None,
-        help_text="Максимальный зафиксированный кэф W2 (кэш)."
-    )
+        max_digits=10, decimal_places=3, null=True, blank=True, default=None)
 
     # ═══════════════════════════════════════════════════════════
     #  Мета матча
     # ═══════════════════════════════════════════════════════════
-    match_active = models.BooleanField(
-        default=True, db_index=True,
-        help_text="True — матч идёт (live), False — завершён."
-    )
+    match_active = models.BooleanField(default=True, db_index=True)
     match_start_date = models.DateTimeField(null=True, blank=True)
-
-    match_wins = models.CharField(
-        max_length=255, null=True, blank=True, default=None,
-        help_text="Информация о победах (строка)."
-    )
+    match_wins = models.CharField(max_length=255, null=True, blank=True, default=None)
 
     # ═══════════════════════════════════════════════════════════
     #  Служебное
@@ -153,94 +116,100 @@ class TennisMatch(models.Model):
         return f"[{self.match_id}] {self.w1_name} vs {self.w2_name}"
 
     # ═══════════════════════════════════════════════════════════
-    #  Properties-счётчики (на лету, без обращения к БД)
+    #  КОНСТАНТЫ
+    # ═══════════════════════════════════════════════════════════
+    INTERESTING_GAME_SCORES = {"40:0", "0:40", "40:15", "15:40", "40:40"}
+
+    # ═══════════════════════════════════════════════════════════
+    #  Properties (на лету)
     # ═══════════════════════════════════════════════════════════
     @property
     def w1_40_0_count(self) -> int:
-        return sum(1 for line in (self.ata_meta_secret or [])
-                   if line.endswith("| 40:0"))
+        return self.compute_ata_40_0()
 
     @property
     def w2_40_0_count(self) -> int:
-        return sum(1 for line in (self.ata_meta_secret or [])
-                   if line.endswith("| 0:40"))
+        return self.compute_ata_0_40()
 
     @property
     def w1_40_15_count(self) -> int:
-        return sum(1 for line in (self.ata_meta_secret or [])
-                   if line.endswith("| 40:15"))
+        return self.compute_ata_40_15()
 
     @property
     def w2_40_15_count(self) -> int:
-        return sum(1 for line in (self.ata_meta_secret or [])
-                   if line.endswith("| 15:40"))
+        return self.compute_ata_15_40()
 
     @property
     def w1_40_40_count(self) -> int:
-        return sum(1 for line in (self.ata_meta_secret or [])
-                   if line.endswith("| 40:40"))
+        return self.compute_ata_40_40()
 
     @property
     def w2_40_40_count(self) -> int:
-        return self.w1_40_40_count
+        return self.compute_ata_40_40()
 
     @property
     def unique_game_states(self) -> int:
         return len(self.ata_meta_secret or [])
 
     # ═══════════════════════════════════════════════════════════
-    #  МЕТОДЫ-ВЫЧИСЛИТЕЛИ
+    #  Счётчики по ata_meta_secret
     # ═══════════════════════════════════════════════════════════
-    def compute_ata_40_0(self) -> int:
+    def _count_endswith(self, suffix: str) -> int:
         return sum(1 for line in (self.ata_meta_secret or [])
-                   if line.endswith("| 40:0"))
+                   if line.endswith(suffix))
+
+    def compute_ata_40_0(self) -> int:
+        return self._count_endswith("| 40:0")
 
     def compute_ata_0_40(self) -> int:
-        return sum(1 for line in (self.ata_meta_secret or [])
-                   if line.endswith("| 0:40"))
+        return self._count_endswith("| 0:40")
 
     def compute_ata_40_15(self) -> int:
-        return sum(1 for line in (self.ata_meta_secret or [])
-                   if line.endswith("| 40:15"))
+        return self._count_endswith("| 40:15")
 
     def compute_ata_15_40(self) -> int:
-        return sum(1 for line in (self.ata_meta_secret or [])
-                   if line.endswith("| 15:40"))
+        return self._count_endswith("| 15:40")
 
     def compute_ata_40_40(self) -> int:
-        return sum(1 for line in (self.ata_meta_secret or [])
-                   if line.endswith("| 40:40"))
+        return self._count_endswith("| 40:40")
 
+    # ═══════════════════════════════════════════════════════════
+    #  Тоталы геймов (из set*_history — последняя запись каждого сета)
+    # ═══════════════════════════════════════════════════════════
     def compute_w1_total_games(self) -> int:
         total = 0
-        for h in (self.set1_history, self.set2_history, self.set3_history):
-            if not h:
+        for i in range(1, 6):
+            history = getattr(self, f"set{i}_history") or []
+            if not history:
                 continue
+            base, _ = self._split_game_suffix(history[-1])
             try:
-                clean = h[-1].split(" [", 1)[0].strip()
-                a, b = map(int, clean.split(":"))
+                a, _ = map(int, base.split(":"))
                 total += a
-            except (ValueError, AttributeError, IndexError):
+            except (ValueError, AttributeError):
                 pass
         return total
 
     def compute_w2_total_games(self) -> int:
         total = 0
-        for h in (self.set1_history, self.set2_history, self.set3_history):
-            if not h:
+        for i in range(1, 6):
+            history = getattr(self, f"set{i}_history") or []
+            if not history:
                 continue
+            base, _ = self._split_game_suffix(history[-1])
             try:
-                clean = h[-1].split(" [", 1)[0].strip()
-                a, b = map(int, clean.split(":"))
+                _, b = map(int, base.split(":"))
                 total += b
-            except (ValueError, AttributeError, IndexError):
+            except (ValueError, AttributeError):
                 pass
         return total
 
     def compute_total_games(self) -> int:
         return self.compute_w1_total_games() + self.compute_w2_total_games()
 
-    # ─── Min/max коэффициентов ───
+    # ═══════════════════════════════════════════════════════════
+    #  Min/max коэффициентов
+    # ═══════════════════════════════════════════════════════════
     @staticmethod
     def _parse_float_safe(val):
         if val is None:
@@ -274,17 +243,11 @@ class TennisMatch(models.Model):
         return mx
 
     # ═══════════════════════════════════════════════════════════
-    #  ★ Хелперы для set*_history с game_score
+    #  ХЕЛПЕРЫ
     # ═══════════════════════════════════════════════════════════
-    def _get_current_set_index(self, new_sets: dict) -> int:
-        last = 0
-        for i in range(1, 6):
-            if new_sets.get(f"set{i}"):
-                last = i
-        return last
-
     @staticmethod
     def _split_game_suffix(val: str):
+        """'5:7 [40:0]' → ('5:7', '40:0'); '5:7' → ('5:7', None)"""
         if not val:
             return "", None
         if " [" in val and val.endswith("]"):
@@ -292,66 +255,221 @@ class TennisMatch(models.Model):
             return base.strip(), suffix[:-1].strip()
         return val.strip(), None
 
-    # ═══════════════════════════════════════════════════════════
-    #  Главный метод обновления
-    # ═══════════════════════════════════════════════════════════
-    INTERESTING_GAME_SCORES = {"40:0", "0:40", "40:15", "15:40", "40:40"}
+    @staticmethod
+    def _safe_parse_set(val):
+        """'5:7' → (5, 7); иначе None"""
+        if not val:
+            return None
+        try:
+            a, b = map(int, val.split(":"))
+            return a, b
+        except (ValueError, AttributeError):
+            return None
 
+    # ═══════════════════════════════════════════════════════════
+    #  ГЛАВНЫЙ МЕТОД ОБНОВЛЕНИЯ
+    # ═══════════════════════════════════════════════════════════
     def update_from_parse(self, parsed: dict) -> None:
+        # 1. Имена
         self.w1_name = parsed.get("w1_name") or self.w1_name
         self.w2_name = parsed.get("w2_name") or self.w2_name
 
+        # 2. Коэффициенты
         self._update_odds(parsed.get("w1_odds"), parsed.get("w2_odds"))
 
-        new_score = parsed.get("score")
-        new_game = parsed.get("game_score") or ""
-
-        # 1. Сначала собираем полную строку (все сеты + score + game)
+        # 3. full_score_line = "<все сеты> | <счёт по сетам> | <очки>"
         new_line = self.build_full_line_from_parse(parsed)
-
-        if parsed.get("sets") or parsed.get("score") or parsed.get("game_score"):
-            self.full_score_line = new_line
-        elif not self.full_score_line:
+        if new_line:
             self.full_score_line = new_line
 
-        # 2. Обновляем историю сетов ИСКЛЮЧИТЕЛЬНО из этой полной строки
-        self._update_sets_history(self.full_score_line, game_score=new_game if new_game != "—" else None)
+        # 4. set*_history
+        self._update_sets_history_from_parsed(parsed)
 
-        if new_score:
-            self.score = new_score
-        if new_game:
-            self.current_game_score = new_game
+        # 5. score = счёт по сетам, current_game_score = очки
+        if parsed.get("score"):
+            self.score = parsed["score"]
+        if parsed.get("game_score"):
+            self.current_game_score = parsed["game_score"]
 
+        # 6. start_score — первый снимок
         if not self.start_score and self.full_score_line:
             self.start_score = self.full_score_line
 
-        if (
-                self.full_score_line
-                and self.start_score
-                and self.start_coefficient
-                and "W2" not in self.start_coefficient
-        ):
-            _w2 = parsed.get("w2_odds")
-            if _w2 and _w2 != "—":
-                self.start_coefficient += f" | W2: {_w2}"
-
-        if new_game in self.INTERESTING_GAME_SCORES:
+        # 7. ata_meta_secret на интересных очках
+        new_game = parsed.get("game_score")
+        if new_game in self.INTERESTING_GAME_SCORES and self.full_score_line:
             lst = list(self.ata_meta_secret or [])
-            if self.full_score_line and self.full_score_line.split("|")[0].strip():
-                if self.full_score_line not in lst:
-                    lst.append(self.full_score_line)
-                    self.ata_meta_secret = lst
+            if self.full_score_line not in lst:
+                lst.append(self.full_score_line)
+                self.ata_meta_secret = lst
 
-        self.ata_40_0 = self.compute_ata_40_0()
-        self.ata_0_40 = self.compute_ata_0_40()
+        # 8. Пересчёт кэш-счётчиков
+        self.ata_40_0  = self.compute_ata_40_0()
+        self.ata_0_40  = self.compute_ata_0_40()
         self.ata_40_15 = self.compute_ata_40_15()
         self.ata_15_40 = self.compute_ata_15_40()
         self.ata_40_40 = self.compute_ata_40_40()
 
+        # 9. Время старта
         if not self.match_start_date:
             self.match_start_date = timezone.now()
 
-    # ─── helpers ───
+    # ═══════════════════════════════════════════════════════════
+    #  full_score_line
+    #  "<все сеты> | <счёт по сетам> | <очки>"
+    #  пример: "5:7 0:0 | 0:1 | 15:40"
+    # ═══════════════════════════════════════════════════════════
+    @staticmethod
+    def build_full_line_from_parse(parsed: dict) -> str:
+        sets = parsed.get("sets") or {}
+        if not sets:
+            return ""
+
+        ordered = []
+        for i in range(1, 6):
+            val = sets.get(f"set{i}")
+            if val:
+                ordered.append(str(val).strip())
+
+        if not ordered:
+            return ""
+
+        sets_str = " ".join(ordered)
+        score = (parsed.get("score") or "").strip()
+        game = (parsed.get("game_score") or "").strip()
+
+        return f"{sets_str} | {score} | {game}".strip()
+
+    # ═══════════════════════════════════════════════════════════
+    #  set*_history
+    #
+    #  Завершённые сеты (все, кроме последнего в sets):
+    #      ["<геймы>"]                  — один раз, без очков
+    #
+    #  Активный сет (последний в sets):
+    #      ["<геймы> [<очки>]", ...]    — по одной записи на гейм
+    #      если гейм уже есть → перезапись очков
+    #      если гейм новый   → append
+    # ═══════════════════════════════════════════════════════════
+    def _update_sets_history_from_parsed(self, parsed: dict) -> None:
+        sets = parsed.get("sets") or {}
+        if not sets:
+            return
+
+        ordered = []
+        for i in range(1, 6):
+            val = sets.get(f"set{i}")
+            if val:
+                ordered.append(str(val).strip())
+
+        if not ordered:
+            return
+
+        active_set_games = ordered[-1]     # геймы активного сета
+        completed        = ordered[:-1]    # завершённые
+        game             = (parsed.get("game_score") or "").strip()
+
+        # ─── 1. Завершённые сеты: "<геймы>" (без очков), один раз ───
+        for idx, set_score in enumerate(completed, start=1):
+            if idx > 5:
+                break
+            field = f"set{idx}_history"
+            history = list(getattr(self, field) or [])
+
+            already = any(
+                self._split_game_suffix(h)[0] == set_score
+                for h in history
+            )
+            if not already:
+                history.append(set_score)
+                setattr(self, field, history)
+
+        # ─── 2. Активный сет: "<геймы> [<очки>]" — одна запись на гейм ───
+        active_idx = len(ordered)
+        if 1 <= active_idx <= 5:
+            field = f"set{active_idx}_history"
+            history = list(getattr(self, field) or [])
+
+            has_game = bool(game and game != "—")
+            entry_value = (f"{active_set_games} [{game}]"
+                           if has_game else active_set_games)
+
+            # ищем запись с базой == active_set_games
+            found_idx = None
+            for idx, h in enumerate(history):
+                base, _ = self._split_game_suffix(h)
+                if base == active_set_games:
+                    found_idx = idx
+                    break
+
+            if found_idx is not None:
+                # база есть → перезаписываем очки (если они пришли)
+                if has_game:
+                    history[found_idx] = entry_value
+                    setattr(self, field, history)
+            else:
+                # базы нет → append новую запись
+                history.append(entry_value)
+                setattr(self, field, history)
+
+    # ═══════════════════════════════════════════════════════════
+    #  Парсер full_score_line (для чтения обратно)
+    # ═══════════════════════════════════════════════════════════
+    @staticmethod
+    def _parse_full_line(full_line: str) -> dict:
+        """
+        "5:7 3:6 | 0:1 | 40:15"
+        → {"all_sets": ["5:7","3:6"], "set_score": "0:1", "game": "40:15"}
+        """
+        result = {"all_sets": [], "set_score": None, "game": None}
+        if not full_line:
+            return result
+
+        parts = [p.strip() for p in full_line.split("|")]
+
+        if len(parts) >= 1 and parts[0]:
+            for val in parts[0].split():
+                if ":" in val:
+                    result["all_sets"].append(val)
+
+        if len(parts) >= 2 and parts[1]:
+            result["set_score"] = parts[1]
+
+        if len(parts) >= 3 and parts[2]:
+            result["game"] = parts[2]
+
+        return result
+
+    # ═══════════════════════════════════════════════════════════
+    #  Расчёт тоталов из full_score_line (all_sets — включая активный)
+    # ═══════════════════════════════════════════════════════════
+    @staticmethod
+    def _sum_games_from_sets(all_sets: list) -> tuple:
+        w1, w2 = 0, 0
+        for val in all_sets:
+            pair = TennisMatch._safe_parse_set(val)
+            if pair:
+                w1 += pair[0]
+                w2 += pair[1]
+        return w1, w2
+
+    def compute_w1_total_games_from_line(self) -> int:
+        parsed = self._parse_full_line(self.full_score_line)
+        w1, _ = self._sum_games_from_sets(parsed["all_sets"])
+        return w1
+
+    def compute_w2_total_games_from_line(self) -> int:
+        parsed = self._parse_full_line(self.full_score_line)
+        _, w2 = self._sum_games_from_sets(parsed["all_sets"])
+        return w2
+
+    def compute_total_games_from_line(self) -> int:
+        return (self.compute_w1_total_games_from_line()
+                + self.compute_w2_total_games_from_line())
+
+    # ═══════════════════════════════════════════════════════════
+    #  Коэффициенты
+    # ═══════════════════════════════════════════════════════════
     def _update_odds(self, w1_odd, w2_odd) -> None:
         if w1_odd and w1_odd != "—":
             if not self.start_coefficient:
@@ -370,124 +488,6 @@ class TennisMatch(models.Model):
             if w2_odd not in hist:
                 hist.append(w2_odd)
                 self.w2_coefficients = hist
-
-    # ★ ИЗМЕНЕНО: Теперь строим историю ТОЛЬКО из full_score_line
-    def _update_sets_history(self, full_line: str, game_score: str = None) -> None:
-        """
-        Обновляет историю сетов, беря данные из НАДЕЖНОЙ full_score_line.
-        Игнорирует кривые данные от парсера.
-        """
-        if not full_line:
-            return
-
-        parsed = self._parse_full_line(full_line)
-        sets_dict = parsed["sets"]
-        current_idx = len(sets_dict)
-
-        for i in range(1, 6):
-            new_val = sets_dict.get(f"set{i}")
-            if not new_val:
-                continue
-
-            field = f"set{i}_history"
-            history = list(getattr(self, field) or [])
-
-            is_current = (i == current_idx)
-            has_game = is_current and game_score and game_score != "—"
-
-            found_idx = None
-            for idx, old in enumerate(history):
-                old_base, _ = self._split_game_suffix(old)
-                if old_base == new_val:
-                    found_idx = idx
-                    break
-
-            if found_idx is not None:
-                if has_game:
-                    history[found_idx] = f"{new_val} [{game_score}]"
-                    setattr(self, field, history)
-                continue
-
-            entry = f"{new_val} [{game_score}]" if has_game else new_val
-            history.append(entry)
-            setattr(self, field, history)
-
-    def _build_full_line_from_history(self, score, game) -> str:
-        parts = []
-        for i in range(1, 6):
-            history = getattr(self, f"set{i}_history") or []
-            if history:
-                parts.append(history[-1])
-        sets_str = " ".join(parts)
-        return f"{sets_str} | {score or ''} | {game or ''}"
-
-    @staticmethod
-    def build_full_line_from_parse(parsed: dict) -> str:
-        sets = parsed.get("sets") or {}
-        parts = []
-        for i in range(1, 6):
-            val = sets.get(f"set{i}")
-            if val:
-                parts.append(str(val).strip())
-        sets_str = " ".join(parts)
-
-        score = (parsed.get("score") or "").strip()
-        game = (parsed.get("game_score") or "").strip()
-
-        return f"{sets_str} | {score} | {game}".strip()
-
-    # ═══════════════════════════════════════════════════════════
-    #  ★★★ РАСЧЁТ ТОТАЛОВ ИЗ full_score_line ★★★
-    # ═══════════════════════════════════════════════════════════
-    @staticmethod
-    def _parse_full_line(full_line: str) -> dict:
-        result = {"sets": {}, "score": None, "game": None}
-        if not full_line:
-            return result
-
-        parts = [p.strip() for p in full_line.split("|")]
-        if len(parts) >= 1:
-            for i, val in enumerate(parts[0].split(), start=1):
-                if i > 5:
-                    break
-                if ":" in val:
-                    result["sets"][f"set{i}"] = val
-        if len(parts) >= 2:
-            result["score"] = parts[1].strip() or None
-        if len(parts) >= 3:
-            result["game"] = parts[2].strip() or None
-        return result
-
-    @staticmethod
-    def _sum_games_from_sets(sets: dict) -> tuple:
-        w1, w2 = 0, 0
-        for i in range(1, 6):
-            val = sets.get(f"set{i}")
-            if not val:
-                continue
-            try:
-                a, b = map(int, val.split(":"))
-                w1 += a
-                w2 += b
-            except (ValueError, AttributeError):
-                pass
-        return w1, w2
-
-    def compute_w1_total_games_from_line(self) -> int:
-        parsed = self._parse_full_line(self.full_score_line)
-        w1, _ = self._sum_games_from_sets(parsed["sets"])
-        return w1
-
-    def compute_w2_total_games_from_line(self) -> int:
-        parsed = self._parse_full_line(self.full_score_line)
-        _, w2 = self._sum_games_from_sets(parsed["sets"])
-        return w2
-
-    def compute_total_games_from_line(self) -> int:
-        return (
-                self.compute_w1_total_games_from_line()
-                + self.compute_w2_total_games_from_line()
-        )
 
 
 class VolleyballMatch(models.Model):

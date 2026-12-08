@@ -24,7 +24,6 @@ DEBUG = False
 
 ALLOWED_HOSTS = [
     '127.0.0.1',
-    'localhost',
     'sonicine.tech',
     '189.105.56.137',
 ]
@@ -112,7 +111,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'Asia/Yerevan'
+TIME_ZONE = 'UTC'
 
 USE_I18N = True
 
