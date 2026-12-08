@@ -82,6 +82,7 @@ TENNIS_PROFILE_DIR = "/tmp/chrome_profile_tennis"
 
 def make_driver():
     opts = Options()
+    opts.add_argument("--headless=new")
     opts.add_argument("--no-sandbox")
     opts.add_argument("--disable-dev-shm-usage")
     opts.add_argument("--disable-gpu")
